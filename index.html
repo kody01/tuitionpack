@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TuitionPack: College Funding &amp; Aid Knapsack Optimizer</title>
+    <link rel="icon" type="image/png" href="./assets/favicon.png" />
+    <meta property="og:title" content="TuitionPack" />
+    <meta property="og:description" content="Compare college financial aid offers, optimize scholarships and part-time hours with a 0/1 knapsack solver, and simulate 10-year loan payoff." />
+    <meta property="og:image" content="./assets/logo-social.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#compare" class="brand" id="brandLink">
+          <img src="./assets/logo.png" alt="" class="brand-logo" width="32" height="32" />
+          <span class="brand-name">TuitionPack</span>
+        </a>
+
+        <nav class="tabs" role="tablist" aria-label="Workspace views">
+          <button class="tab-btn active" data-tab="compare" role="tab" aria-selected="true">Compare</button>
+          <button class="tab-btn" data-tab="knapsack" role="tab" aria-selected="false">Funding Knapsack</button>
+          <button class="tab-btn" data-tab="payoff" role="tab" aria-selected="false">10-Yr Payoff</button>
+          <button class="tab-btn" data-tab="report" role="tab" aria-selected="false">GradBuddy &amp; Report</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <label class="sr-only" for="presetSelect">Scenario preset</label>
+          <select id="presetSelect" class="preset-select" aria-label="Load scenario preset">
+            <option value="first-gen-stem">Preset: First-Gen STEM</option>
+            <option value="state-vs-private">Preset: In-State vs. Out-of-State</option>
+            <option value="debt-free-plan">Preset: Minimal-Debt Blueprint</option>
+          </select>
+          <button id="exportPrintBtn" class="btn-primary">Print report</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Live editorial header summary -->
+      <section class="hero-strip" aria-label="Scenario overview">
+        <div class="hero-copy">
+          <h1>Turn financial aid letters into a clear four-year plan.</h1>
+          <p id="scenarioSubtitle" class="hero-subtitle"></p>
+        </div>
+        <div class="kpi-row" id="heroKpis"></div>
+      </section>
+
+      <!-- Tab: Compare -->
+      <section id="panel-compare" class="tab-panel active" role="tabpanel">
+        <div class="panel-grid-main">
+          <div class="sheet">
+            <div class="sheet-head">
+              <div>
+                <h2>Four-year cost breakdown</h2>
+                <p class="sheet-desc">Toggle housing options or edit grants to compare true remaining debt across offers.</p>
+              </div>
+              <div class="inline-actions">
+                <button id="openGradBuddyBtn" class="btn-secondary">Import from GradBuddy</button>
+                <button id="addSchoolBtn" class="btn-secondary">+ Add college</button>
+              </div>
+            </div>
+            <div id="costChartWrap" class="chart-wrap"></div>
+          </div>
+
+          <aside class="sheet controls-sheet">
+            <h2>Student profile</h2>
+            <p class="sheet-desc">Shared assumptions used across every school and payoff simulation.</p>
+            <div class="control-stack">
+              <label class="field">
+                <span>Family contribution / year</span>
+                <input type="number" id="inputFamily" min="0" step="250" />
+              </label>
+              <label class="field">
+                <span>Expected starting salary</span>
+                <input type="number" id="inputSalary" min="20000" step="2000" />
+              </label>
+              <label class="field">
+                <span>Loan interest rate (APR %)</span>
+                <input type="number" id="inputRate" min="0" max="15" step="0.1" />
+              </label>
+              <label class="field">
+                <span>Max weekly hours budget <strong id="labelMaxHours" class="mono-inline"></strong></span>
+                <input type="range" id="inputMaxHours" min="0" max="24" step="1" />
+              </label>
+              <label class="field">
+                <span>Include scholarship probability</span>
+                <select id="selectValueMode">
+                  <option value="expected">Risk-adjusted expected value</option>
+                  <option value="face">Full face value (optimistic)</option>
+                </select>
+              </label>
+            </div>
+          </aside>
+        </div>
+
+        <div class="schools-grid" id="schoolsGrid"></div>
+      </section>
+
+      <!-- Tab: Funding Knapsack -->
+      <section id="panel-knapsack" class="tab-panel" role="tabpanel" hidden>
+        <div class="panel-grid-main">
+          <div class="sheet">
+            <div class="sheet-head">
+              <div>
+                <h2>Pareto frontier: hours vs. expected funding</h2>
+                <p class="sheet-desc">
+                  Computed with an exact 0/1 knapsack dynamic program (0.5-hour steps) over eligible funding options.
+                </p>
+              </div>
+              <button id="autoPackBtn" class="btn-primary">Auto-pack optimal bundle</button>
+            </div>
+            <div id="paretoChartWrap" class="chart-wrap"></div>
+          </div>
+
+          <aside class="sheet controls-sheet">
+            <h2>Optimizer constraints</h2>
+            <p class="sheet-desc">Adjust your realistic weekly time and acceptance-odds floor.</p>
+            <div class="control-stack">
+              <label class="field">
+                <span>Max weekly hours <strong id="labelKnapsackHours" class="mono-inline"></strong></span>
+                <input type="range" id="knapsackHoursSlider" min="0" max="24" step="1" />
+              </label>
+              <label class="field">
+                <span>Min acceptance odds <strong id="labelMinProb" class="mono-inline"></strong></span>
+                <input type="range" id="minProbSlider" min="0" max="0.95" step="0.05" />
+              </label>
+              <div class="solver-readout" id="solverReadout"></div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="sheet">
+          <div class="sheet-head">
+            <div>
+              <h2>Funding options pool</h2>
+              <p class="sheet-desc">Check items manually to test your own plan, or let the solver pick the highest expected value bundle.</p>
+            </div>
+            <button id="addFundingBtn" class="btn-secondary">+ Add funding option</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="fundingTable">
+              <thead>
+                <tr>
+                  <th>Use</th>
+                  <th>Option</th>
+                  <th>Type</th>
+                  <th class="num">Annual $</th>
+                  <th class="num">Odds</th>
+                  <th class="num">Expected $</th>
+                  <th class="num">Hrs/wk</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="fundingTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: 10-Yr Payoff -->
+      <section id="panel-payoff" class="tab-panel" role="tabpanel" hidden>
+        <div class="sheet">
+          <div class="sheet-head">
+            <div>
+              <h2>Post-graduation loan payoff simulator</h2>
+              <p class="sheet-desc">Compare remaining balance curves under standard 10-year vs. accelerated 5-year repayment.</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Repayment horizon">
+              <button class="seg-btn active" data-horizon="10">10-year standard</button>
+              <button class="seg-btn" data-horizon="5">5-year aggressive</button>
+            </div>
+          </div>
+          <div id="amortizationChartWrap" class="chart-wrap"></div>
+        </div>
+
+        <div class="sheet">
+          <h2>Monthly affordability breakdown</h2>
+          <p class="sheet-desc">Rule of thumb: keeping required student loan payments under 8% of gross monthly pay preserves breathing room.</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>College</th>
+                  <th class="num">Total debt</th>
+                  <th class="num">Monthly payment</th>
+                  <th class="num">Total interest</th>
+                  <th class="num">% of income</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="payoffTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: GradBuddy & Report -->
+      <section id="panel-report" class="tab-panel" role="tabpanel" hidden>
+        <div class="panel-grid-two">
+          <div class="sheet">
+            <div class="sheet-head">
+              <div>
+                <h2>Live GradBuddy API Optimizer</h2>
+                <p class="sheet-desc">
+                  Powered by <a href="https://uat.gradbuddy.io/developers" target="_blank" rel="noopener">plan.gradbuddy.io</a> (no API key required). Compare GradBuddy's real college costs and federal/private loan optimizer before and after your TuitionPack knapsack bundle.
+                </p>
+              </div>
+              <span id="gbHealthBadge" class="badge badge-cat">Checking API</span>
+            </div>
+
+            <div class="gb-grid">
+              <label class="field">
+                <span>Home state</span>
+                <select id="gbState"></select>
+              </label>
+              <label class="field">
+                <span>Degree type</span>
+                <select id="gbDegree">
+                  <option value="bachelors">Bachelor's</option>
+                  <option value="associates">Associate's</option>
+                  <option value="masters">Master's</option>
+                </select>
+              </label>
+              <label class="field field-wide">
+                <span>Real U.S. college</span>
+                <select id="gbCollege">
+                  <option value="">Select state to load colleges</option>
+                </select>
+              </label>
+              <label class="field field-wide">
+                <span>Major (loads projected starting pay)</span>
+                <select id="gbMajor">
+                  <option value="">Select a college first</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Housing</span>
+                <select id="gbHousing">
+                  <option value="on_campus">On-campus dorm</option>
+                  <option value="off_campus_not_with_family">Off-campus (independent)</option>
+                  <option value="off_campus_with_family">Living with family</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Family income / yr ($)</span>
+                <input type="number" id="gbIncome" min="0" step="2000" value="48000" />
+              </label>
+            </div>
+            <p class="small-prose" style="margin-top:8px;">
+              Family income is used only to estimate need-based grants. Per GradBuddy's API design, it is never stored or included in share links.
+            </p>
+
+            <div class="inline-actions" style="margin-top:12px;">
+              <button id="gbRunBtn" class="btn-primary">Run live GradBuddy plan</button>
+              <button id="gbImportBtn" class="btn-secondary" disabled>Add college to Compare</button>
+            </div>
+
+            <div id="apiStatus" class="api-status" style="margin-top:12px;" aria-live="polite"></div>
+            <div id="gbResultWrap" class="gb-result-wrap"></div>
+          </div>
+
+          <div class="sheet" id="printableSummary">
+            <div class="sheet-head">
+              <div>
+                <h2>Counselor &amp; family decision summary</h2>
+                <p class="sheet-desc">Ready to print or save as PDF for scholarship and aid conversations.</p>
+              </div>
+              <div class="inline-actions">
+                <button id="exportJsonBtn" class="btn-secondary">Export JSON</button>
+                <label class="btn-secondary file-label">
+                  Import JSON
+                  <input type="file" id="importJsonInput" accept="application/json" hidden />
+                </label>
+              </div>
+            </div>
+            <div id="reportContent" class="report-body"></div>
+
+            <hr class="divider" />
+            <h3>How both optimizers work together</h3>
+            <p class="small-prose">
+              <strong>1. TuitionPack 0/1 Knapsack DP:</strong> Picks the highest risk-adjusted combination of scholarships, credits, and part-time work inside your weekly time budget.
+            </p>
+            <p class="small-prose">
+              <strong>2. GradBuddy HiGHS-WASM Engine:</strong> Takes that pack alongside GradBuddy's real college tuition, estimated grants, and major salary to solve the lowest-cost borrowing and repayment schedule, returning a signed official <code>gradbuddy.io</code> plan link.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Add / Edit School Modal -->
+    <dialog id="schoolDialog" class="modal">
+      <form method="dialog" id="schoolForm" class="modal-form">
+        <div class="modal-head">
+          <h3 id="schoolDialogTitle">Add college offer</h3>
+          <button type="button" id="closeSchoolDialog" class="icon-btn" aria-label="Close">×</button>
+        </div>
+        <div class="modal-grid">
+          <label class="field field-wide">
+            <span>College name</span>
+            <input type="text" id="sfName" required placeholder="e.g. State University" />
+          </label>
+          <label class="field field-wide">
+            <span>Type / location</span>
+            <input type="text" id="sfLocation" placeholder="In-state public" />
+          </label>
+          <label class="field">
+            <span>Tuition / yr ($)</span>
+            <input type="number" id="sfTuition" min="0" required />
+          </label>
+          <label class="field">
+            <span>Housing &amp; meals / yr ($)</span>
+            <input type="number" id="sfHousing" min="0" required />
+          </label>
+          <label class="field">
+            <span>Books &amp; misc / yr ($)</span>
+            <input type="number" id="sfBooks" min="0" required />
+          </label>
+          <label class="field">
+            <span>Need-based grant / yr ($)</span>
+            <input type="number" id="sfNeed" min="0" required />
+          </label>
+          <label class="field">
+            <span>Merit scholarship / yr ($)</span>
+            <input type="number" id="sfMerit" min="0" required />
+          </label>
+          <label class="field">
+            <span>Program length (years)</span>
+            <input type="number" id="sfYears" min="1" max="6" value="4" required />
+          </label>
+          <label class="field">
+            <span>Commuter savings / yr ($)</span>
+            <input type="number" id="sfCommuter" min="0" value="0" />
+          </label>
+          <label class="field">
+            <span>Graduation rate (%)</span>
+            <input type="number" id="sfGrad" min="0" max="100" value="80" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelSchoolBtn" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Save college</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Add Funding Option Modal -->
+    <dialog id="fundingDialog" class="modal">
+      <form method="dialog" id="fundingForm" class="modal-form">
+        <div class="modal-head">
+          <h3>Add funding option</h3>
+          <button type="button" id="closeFundingDialog" class="icon-btn" aria-label="Close">×</button>
+        </div>
+        <div class="modal-grid">
+          <label class="field field-wide">
+            <span>Option name</span>
+            <input type="text" id="ffName" required placeholder="e.g. Local Engineering Scholarship" />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="ffCategory">
+              <option value="Scholarship">Scholarship</option>
+              <option value="Work">Part-Time Work</option>
+              <option value="Grant">Grant / Stipend</option>
+              <option value="Academic">Credit / Saving</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Annual value ($)</span>
+            <input type="number" id="ffValue" min="100" step="100" required />
+          </label>
+          <label class="field">
+            <span>Weekly hours required</span>
+            <input type="number" id="ffHours" min="0" max="20" step="0.5" value="1" required />
+          </label>
+          <label class="field">
+            <span>Acceptance odds (0–100%)</span>
+            <input type="number" id="ffProb" min="5" max="100" step="5" value="70" required />
+          </label>
+          <label class="field field-wide">
+            <span>Notes</span>
+            <input type="text" id="ffNote" placeholder="Short renewal or application note" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelFundingBtn" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Add to pool</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
